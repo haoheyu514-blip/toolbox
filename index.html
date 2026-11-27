@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>办公自动化工具箱</title>
+<script src="lib/pdf-lib.min.js"></script>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1d2129; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --accent-soft: #eff4ff; --danger: #dc2626; --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); font-size: 14px; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 18px 28px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  .layout { display: flex; max-width: 1100px; margin: 24px auto; gap: 20px; padding: 0 20px; }
+  nav { width: 200px; flex-shrink: 0; }
+  nav button { display: block; width: 100%; text-align: left; padding: 11px 14px; margin-bottom: 6px;
+               border: none; border-radius: 8px; background: transparent; font-size: 14px; cursor: pointer; color: var(--text); }
+  nav button:hover { background: #eceef2; }
+  nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main { flex: 1; min-width: 0; }
+  .panel { display: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .panel.active { display: block; }
+  .panel h2 { margin: 0 0 4px; font-size: 18px; }
+  .desc { color: var(--muted); margin: 0 0 18px; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 26px; text-align: center; color: var(--muted);
+          cursor: pointer; transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .drop input { display: none; }
+  ul.files { list-style: none; padding: 0; margin: 14px 0; }
+  ul.files li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line);
+                border-radius: 8px; margin-bottom: 6px; }
+  ul.files li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul.files li .meta { color: var(--muted); font-size: 12px; }
+  .icon-btn { border: 1px solid var(--line); background: #fff; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; margin: 14px 0; align-items: flex-end; }
+  label.field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
+  label.field input, label.field select { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; color: var(--text); }
+  label.check { display: flex; align-items: center; gap: 6px; }
+  .primary { background: var(--accent); color: #fff; border: none; padding: 10px 22px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .primary:disabled { opacity: .45; cursor: not-allowed; }
+  .ghost { background: #fff; border: 1px solid var(--line); padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+  .status { margin-top: 12px; min-height: 20px; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--danger); }
+  table.preview { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  table.preview th, table.preview td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.preview td.new { color: var(--accent); }
+  .badge { font-size: 12px; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); padding: 10px 0 30px; font-size: 12px; }
+  @media (max-width: 720px) { .layout { flex-direction: column; } nav { width: 100%; display: flex; gap: 6px; overflow-x: auto; }
+    nav button { white-space: nowrap; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>办公自动化工具箱</h1>
+  <p>文件全部在你的浏览器本地处理，不上传服务器。</p>
+</header>
+
+<div class="layout">
+  <nav>
+    <button class="active" data-tab="pdf-merge">PDF 合并</button>
+    <button data-tab="pdf-split">PDF 拆分 / 提取页</button>
+    <button data-tab="excel-merge">Excel 合并</button>
+    <button data-tab="rename">批量重命名</button>
+  </nav>
+
+  <main>
+    <!-- PDF 合并 -->
+    <section class="panel active" id="pdf-merge">
+      <h2>PDF 合并</h2>
+      <p class="desc">把多个 PDF 按顺序合并成一个文件，可以拖动调整顺序。</p>
+      <label class="drop" data-input="pm-input">点击或拖入 PDF 文件<input type="file" id="pm-input" accept=".pdf" multiple></label>
+      <ul class="files" id="pm-list"></ul>
+      <div class="row">
+        <label class="field">输出文件名<input id="pm-name" value="合并结果.pdf"></label>
+        <button class="primary" id="pm-run" disabled>合并并下载</button>
+      </div>
+      <div class="status" id="pm-status"></div>
+    </section>
+
+    <!-- PDF 拆分 -->
+    <section class="panel" id="pdf-split">
+      <h2>PDF 拆分 / 提取页</h2>
+      <p class="desc">按页码范围提取页面，或者把每一页拆成单独的 PDF（打包成 ZIP）。</p>
+      <label class="drop" data-input="ps-input">点击或拖入一个 PDF 文件<input type="file" id="ps-input" accept=".pdf"></label>
+      <ul class="files" id="ps-list"></ul>
+      <div class="row">
+        <label class="field">模式
+          <select id="ps-mode">
+            <option value="range">提取页码范围</option>
+            <option value="each">每页拆成单独文件</option>
+          </select>
+        </label>
+        <label class="field" id="ps-range-wrap">页码范围（如 1-3,5,8-10）<input id="ps-range" placeholder="1-3,5"></label>
+        <button class="primary" id="ps-run" disabled>处理并下载</button>
+      </div>
+      <div class="status" id="ps-status"></div>
+    </section>
+
+    <!-- Excel 合并 -->
+    <section class="panel" id="excel-merge">
+      <h2>Excel 合并</h2>
+      <p class="desc">把多个 Excel / CSV 文件合并成一个工作簿。支持 .xlsx、.xls、.csv。</p>
+      <label class="drop" data-input="em-input">点击或拖入表格文件<input type="file" id="em-input" accept=".xlsx,.xls,.csv" multiple></label>
+      <ul class="files" id="em-list"></ul>
+      <div class="row">
+        <label class="field">合并方式
+          <select id="em-mode">
+            <option value="stack">全部数据合并到一个工作表</option>
+            <option value="sheets">每个文件一个工作表</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="em-header" checked>首行是表头（只保留一次）</label>
+        <label class="check"><input type="checkbox" id="em-source" checked>增加“来源文件”列</label>
+      </div>
+      <div class="row">
+        <label class="field">输出文件名<input id="em-name" value="合并结果.xlsx"></label>
+        <button class="primary" id="em-run" disabled>合并并下载</button>
+      </div>
+      <div class="status" id="em-status"></div>
+    </section>
+
+    <!-- 批量重命名 -->
+    <section class="panel" id="rename">
+      <h2>批量重命名</h2>
+      <p class="desc">按规则批量改文件名，先预览再下载。改名后的文件打包成 ZIP。</p>
+      <label class="drop" data-input="rn-input">点击或拖入任意文件<input type="file" id="rn-input" multiple></label>
+      <div class="row">
+        <label class="field">查找<input id="rn-find" placeholder="要替换的文字"></label>
+        <label class="field">替换为<input id="rn-replace"></label>
+        <label class="field">前缀<input id="rn-prefix"></label>
+        <label class="field">后缀（扩展名前）<input id="rn-suffix"></label>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="rn-seq">添加序号</label>
+        <label class="field">序号位置
+          <select id="rn-seqpos"><option value="prefix">开头</option><option value="suffix">结尾</option><option value="replace">替换整个文件名</option></select>
+        </label>
+        <label class="field">起始值<input id="rn-start" type="number" value="1" style="width:80px"></label>
+        <label class="field">位数<input id="rn-digits" type="number" value="3" min="1" max="8" style="width:80px"></label>
+        <label class="field">分隔符<input id="rn-sep" value="_" style="width:60px"></label>
+      </div>
+      <table class="preview" id="rn-table"></table>
+      <div class="row">
+        <button class="primary" id="rn-run" disabled>下载改名后的 ZIP</button>
+      </div>
+      <div class="status" id="rn-status"></div>
+    </section>
+  </main>
+</div>
+<footer>办公自动化工具箱 · 本地处理，安全不上传</footer>
+
+<script>
+/* ========== 纯处理函数（不依赖页面，便于测试） ========== */
+const Core = {
+  async mergePdfs(buffers) {
+    const out = await PDFLib.PDFDocument.create();
+    for (const buf of buffers) {
+      const src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+      const pages = await out.copyPages(src, src.getPageIndices());
+      pages.forEach(p => out.addPage(p));
+    }
+    return out.save();
+  },
+
+  // "1-3,5" -> [0,1,2,4]（0 开始的下标），校验范围
+  parseRange(text, pageCount) {
+    const result = [];
+    const parts = text.replace(/，/g, ',').split(',').map(s => s.trim()).filter(Boolean);
+    if (!parts.length) throw new Error('请填写页码范围');
+    for (const part of parts) {
+      const m = part.match(/^(\d+)\s*(?:-\s*(\d+))?$/);
+      if (!m) throw new Error(`无法识别：“${part}”`);
+      const a = +m[1], b = m[2] ? +m[2] : a;
+      if (a < 1 || b > pageCount || a > b) throw new Error(`页码超出范围：“${part}”（共 ${pageCount} 页）`);
+      for (let i = a; i <= b; i++) result.push(i - 1);
+    }
+    return result;
+  },
+
+  async extractPages(buffer, indices) {
+    const src = await PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true });
+    const out = await PDFLib.PDFDocument.create();
+    const pages = await out.copyPages(src, indices);
+    pages.forEach(p => out.addPage(p));
+    return out.save();
+  },
+
+  async splitEach(buffer, baseName) {
+    const src = await PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true });
+    const zip = new JSZip();
+    const n = src.getPageCount();
+    const width = String(n).length;
+    for (let i = 0; i < n; i++) {
+      const out = await PDFLib.PDFDocument.create();
+      const [p] = await out.copyPages(src, [i]);
+      out.addPage(p);
+      zip.file(`${baseName}_第${String(i + 1).padStart(width, '0')}页.pdf`, await out.save());
+    }
+    return zip.generateAsync({ type: 'uint8array' });
+  },
+
+  // CSV 编码识别：先按 UTF-8 严格解码，失败则按 GBK（Excel 中文版默认另存的编码）
+  decodeText(buffer) {
+    const bytes = new Uint8Array(buffer);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^﻿/, ''); }
+    catch { return new TextDecoder('gbk').decode(bytes); }
+  },
+
+  // files: [{name, buffer}]，返回 xlsx 的 Uint8Array
+  mergeExcel(files, { mode = 'stack', header = true, source = true } = {}) {
+    const wb = XLSX.utils.book_new();
+    const usedNames = new Set();
+    const sheetName = raw => {
+      let base = raw.replace(/[\\/?*\[\]:]/g, '_').slice(0, 28) || 'Sheet';
+      let name = base, i = 2;
+      while (usedNames.has(name)) name = `${base}_${i++}`;
+      usedNames.add(name);
+      return name;
+    };
+    let stacked = [], headerRow = null;
+    for (const f of files) {
+      const book = /\.csv$/i.test(f.name)
+        ? XLSX.read(Core.decodeText(f.buffer), { type: 'string', cellDates: true })
+        : XLSX.read(f.buffer, { type: 'array', cellDates: true });
+      for (const sn of book.SheetNames) {
+        const rows = XLSX.utils.sheet_to_json(book.Sheets[sn], { header: 1, defval: '', blankrows: false });
+        if (!rows.length) continue;
+        const label = book.SheetNames.length > 1 ? `${f.name} / ${sn}` : f.name;
+        if (mode === 'sheets') {
+          const ws = XLSX.utils.aoa_to_sheet(rows);
+          XLSX.utils.book_append_sheet(wb, ws, sheetName(f.name.replace(/\.[^.]+$/, '') + (book.SheetNames.length > 1 ? '_' + sn : '')));
+        } else {
+          let body = rows;
+          if (header) {
+            if (!headerRow) headerRow = source ? ['来源文件', ...rows[0]] : rows[0];
+            body = rows.slice(1);
+          }
+          for (const r of body) stacked.push(source ? [label, ...r] : r);
+        }
+      }
+    }
+    if (mode === 'stack') {
+      const aoa = headerRow ? [headerRow, ...stacked] : stacked;
+      if (!aoa.length) throw new Error('没有读到任何数据');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '合并结果');
+    }
+    if (!wb.SheetNames.length) throw new Error('没有读到任何数据');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  },
+
+  // 计算新文件名列表，自动处理重名
+  renameAll(names, o) {
+    const used = new Map();
+    return names.map((full, idx) => {
+      const dot = full.lastIndexOf('.');
+      let stem = dot > 0 ? full.slice(0, dot) : full;
+      const ext = dot > 0 ? full.slice(dot) : '';
+      if (o.find) stem = stem.split(o.find).join(o.replace || '');
+      stem = (o.prefix || '') + stem + (o.suffix || '');
+      if (o.seq) {
+        const num = String((+o.start || 0) + idx).padStart(+o.digits || 1, '0');
+        if (o.seqPos === 'replace') stem = num;
+        else if (o.seqPos === 'suffix') stem = stem + (o.sep ?? '') + num;
+        else stem = num + (o.sep ?? '') + stem;
+      }
+      stem = stem.replace(/[\\/:*?"<>|]/g, '_') || '未命名';
+      let name = stem + ext, n = 2;
+      while (used.has(name.toLowerCase())) name = `${stem}(${n++})${ext}`;
+      used.set(name.toLowerCase(), true);
+      return name;
+    });
+  },
+};
+window.Core = Core;
+
+/* ========== 页面交互 ========== */
+const $ = id => document.getElementById(id);
+const fmtSize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+const readBuf = f => f.arrayBuffer();
+function download(data, name, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function setStatus(id, msg, kind = '') { const el = $(id); el.textContent = msg; el.className = 'status ' + kind; }
+const ensureExt = (name, ext) => name.toLowerCase().endsWith(ext) ? name : name + ext;
+
+// 标签切换
+document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === btn.dataset.tab));
+});
+
+// 拖放区
+document.querySelectorAll('.drop').forEach(drop => {
+  const input = $(drop.dataset.input);
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault(); drop.classList.remove('over');
+    input.dispatchEvent(new CustomEvent('files', { detail: [...e.dataTransfer.files] }));
+  });
+  input.addEventListener('change', () => { input.dispatchEvent(new CustomEvent('files', { detail: [...input.files] })); input.value = ''; });
+});
+
+// 通用文件列表（可排序、可删除）
+function fileList(listId, { multiple = true, filter = () => true, onChange }) {
+  let files = [];
+  const render = () => {
+    const ul = $(listId); ul.innerHTML = '';
+    files.forEach((f, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="badge">${i + 1}</span><span class="name"></span><span class="meta">${fmtSize(f.size)}</span>` +
+        (multiple ? `<button class="icon-btn" data-a="up" title="上移">↑</button><button class="icon-btn" data-a="down" title="下移">↓</button>` : '') +
+        `<button class="icon-btn" data-a="del" title="移除">✕</button>`;
+      li.querySelector('.name').textContent = f.name;
+      li.querySelectorAll('button').forEach(b => b.onclick = () => {
+        if (b.dataset.a === 'del') files.splice(i, 1);
+        if (b.dataset.a === 'up' && i > 0) [files[i - 1], files[i]] = [files[i], files[i - 1]];
+        if (b.dataset.a === 'down' && i < files.length - 1) [files[i + 1], files[i]] = [files[i], files[i + 1]];
+        render();
+      });
+      ul.appendChild(li);
+    });
+    onChange(files);
+  };
+  return {
+    add(list) { const ok = list.filter(filter); files = multiple ? files.concat(ok) : ok.slice(0, 1); render(); return list.length - ok.length; },
+    get files() { return files; },
+  };
+}
+
+// --- PDF 合并 ---
+const pm = fileList('pm-list', { filter: f => /\.pdf$/i.test(f.name), onChange: fs => $('pm-run').disabled = fs.length < 2 });
+$('pm-input').addEventListener('files', e => { const bad = pm.add(e.detail); setStatus('pm-status', bad ? `已忽略 ${bad} 个非 PDF 文件` : '', bad ? 'err' : ''); });
+$('pm-run').onclick = async () => {
+  try {
+    setStatus('pm-status', '正在合并…');
+    const bytes = await Core.mergePdfs(await Promise.all(pm.files.map(readBuf)));
+    download(bytes, ensureExt($('pm-name').value.trim() || '合并结果', '.pdf'), 'application/pdf');
+    setStatus('pm-status', `完成：已合并 ${pm.files.length} 个文件`, 'ok');
+  } catch (err) { setStatus('pm-status', '合并失败：' + err.message, 'err'); }
+};
+
+// --- PDF 拆分 ---
+let psPages = 0;
+const ps = fileList('ps-list', {
+  multiple: false, filter: f => /\.pdf$/i.test(f.name),
+  onChange: async fs => {
+    $('ps-run').disabled = !fs.length; psPages = 0;
+    if (fs.length) {
+      try {
+        const doc = await PDFLib.PDFDocument.load(await readBuf(fs[0]), { ignoreEncryption: true });
+        psPages = doc.getPageCount(); setStatus('ps-status', `共 ${psPages} 页`);
+      } catch (err) { setStatus('ps-status', '无法读取这个 PDF：' + err.message, 'err'); $('ps-run').disabled = true; }
+    } else setStatus('ps-status', '');
+  },
+});
+$('ps-input').addEventListener('files', e => ps.add(e.detail));
+$('ps-mode').onchange = () => $('ps-range-wrap').style.display = $('ps-mode').value === 'range' ? '' : 'none';
+$('ps-run').onclick = async () => {
+  const f = ps.files[0], base = f.name.replace(/\.pdf$/i, '');
+  try {
+    const buf = await readBuf(f);
+    if ($('ps-mode').value === 'range') {
+      const idx = Core.parseRange($('ps-range').value, psPages);
+      download(await Core.extractPages(buf, idx), `${base}_提取.pdf`, 'application/pdf');
+      setStatus('ps-status', `完成：提取了 ${idx.length} 页`, 'ok');
+    } else {
+      setStatus('ps-status', '正在拆分…');
+      download(await Core.splitEach(buf, base), `${base}_拆分.zip`, 'application/zip');
+      setStatus('ps-status', `完成：拆成 ${psPages} 个文件`, 'ok');
+    }
+  } catch (err) { setStatus('ps-status', err.message, 'err'); }
+};
+
+// --- Excel 合并 ---
+const em = fileList('em-list', { filter: f => /\.(xlsx|xls|csv)$/i.test(f.name), onChange: fs => $('em-run').disabled = fs.length < 1 });
+$('em-input').addEventListener('files', e => { const bad = em.add(e.detail); setStatus('em-status', bad ? `已忽略 ${bad} 个不支持的文件` : '', bad ? 'err' : ''); });
+$('em-run').onclick = async () => {
+  try {
+    setStatus('em-status', '正在合并…');
+    const files = await Promise.all(em.files.map(async f => ({ name: f.name, buffer: await readBuf(f) })));
+    const bytes = Core.mergeExcel(files, { mode: $('em-mode').value, header: $('em-header').checked, source: $('em-source').checked });
+    download(bytes, ensureExt($('em-name').value.trim() || '合并结果', '.xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    setStatus('em-status', `完成：已合并 ${files.length} 个文件`, 'ok');
+  } catch (err) { setStatus('em-status', '合并失败：' + err.message, 'err'); }
+};
+
+// --- 批量重命名 ---
+let rnFiles = [];
+const rnOpts = () => ({
+  find: $('rn-find').value, replace: $('rn-replace').value, prefix: $('rn-prefix').value, suffix: $('rn-suffix').value,
+  seq: $('rn-seq').checked, seqPos: $('rn-seqpos').value, start: $('rn-start').value, digits: $('rn-digits').value, sep: $('rn-sep').value,
+});
+function rnRender() {
+  const t = $('rn-table');
+  $('rn-run').disabled = !rnFiles.length;
+  if (!rnFiles.length) { t.innerHTML = ''; return; }
+  const next = Core.renameAll(rnFiles.map(f => f.name), rnOpts());
+  t.innerHTML = '<tr><th>#</th><th>原文件名</th><th>新文件名</th></tr>';
+  rnFiles.forEach((f, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${i + 1}</td><td></td><td class="new"></td>`;
+    tr.children[1].textContent = f.name; tr.children[2].textContent = next[i];
+    t.appendChild(tr);
+  });
+}
+$('rn-input').addEventListener('files', e => { rnFiles = rnFiles.concat(e.detail); rnRender(); });
+document.querySelectorAll('#rename input, #rename select').forEach(el => el.addEventListener('input', rnRender));
+$('rn-run').onclick = async () => {
+  try {
+    setStatus('rn-status', '正在打包…');
+    const names = Core.renameAll(rnFiles.map(f => f.name), rnOpts());
+    const zip = new JSZip();
+    for (let i = 0; i < rnFiles.length; i++) zip.file(names[i], await readBuf(rnFiles[i]));
+    download(await zip.generateAsync({ type: 'uint8array' }), '重命名结果.zip', 'application/zip');
+    setStatus('rn-status', `完成：${rnFiles.length} 个文件已改名`, 'ok');
+  } catch (err) { setStatus('rn-status', '失败：' + err.message, 'err'); }
+};
+
+// 演示模式：打开 index.html#demo 时自动填入示例数据，用于截图和在线展示
+if (location.hash === '#demo') {
+  document.querySelector('[data-tab=rename]').click();
+  rnFiles = ['IMG_2041.jpg', 'IMG_2042.jpg', 'IMG_2043.jpg', 'IMG_2044.jpg', '合影.png', '会议纪要.docx']
+    .map(n => new File(['demo'], n));
+  $('rn-find').value = 'IMG_'; $('rn-prefix').value = '2026年会_'; $('rn-seq').checked = true;
+  rnRender();
+}
+</script>
+</body>
+</html>
